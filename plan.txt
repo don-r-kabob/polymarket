@@ -1,0 +1,19 @@
+Plan: Polymarket Wallet Scanner Daemon with Configurable Filters
+Build a Python daemon that continuously polls all Polymarket trades via CLOB API with cursor tracking, applies multiple configurable filter sets with independent deduplication TTLs, and publishes enriched wallet data to a single Redis Stream with exponential backoff error handling.
+
+Steps
+Initialize project structure and dependencies with requirements.txt including py-clob-client, redis[asyncio]>=5.0, pydantic>=2.0, pydantic-settings, PyYAML, httpx, and python-dateutil—create directories src/polymarket_scanner/, src/polymarket_scanner/api/, src/polymarket_scanner/messaging/, src/polymarket_scanner/filters/, src/polymarket_scanner/models/, config/, and tests/
+
+Build Polymarket CLOB API client in src/polymarket_scanner/api/polymarket_client.py using py-clob-client.ClobClient with poll_trades(last_trade_id) for continuous firehose polling and cursor tracking, plus get_wallet_activity(wallet_address) to fetch complete wallet history—calculate WalletMetrics including total bets, winning bets count, win rate, first activity, last activity, and inactive days with pagination support
+
+Create enriched data models in src/polymarket_scanner/models/wallet.py defining BetRecord, WalletMetrics, and EnrichedWalletMessage (with wallet_address, metrics, recent_bets array, matched_filters, scanner_name, timestamp) as Pydantic models—add src/polymarket_scanner/models/state.py for ScannerState tracking last_trade_id per scanner
+
+Implement Redis Streams messaging with deduplication in src/polymarket_scanner/messaging/interface.py defining MessageQueueInterface protocol, src/polymarket_scanner/messaging/redis_backend.py using XADD to publish to single stream polymarket:qualified_wallets and Redis SET pattern scanner:{name}:published:{wallet} with SETEX for per-scanner TTL-based deduplication, plus src/polymarket_scanner/messaging/factory.py
+
+Design configuration schema in config/config.yaml with example scanners (conservative, aggressive, whale_watcher) each defining filter thresholds (inactive_days_threshold, min_winning_bets, max_winning_bets, wallet_age_range), deduplication_ttl_hours, and polling_interval_seconds—create src/polymarket_scanner/config.py with Pydantic models and YAML loader
+
+Build composable filter system and scanner loop in src/polymarket_scanner/filters/ with WalletFilter base class and implementations (InactivityFilter, WinningBetsRangeFilter, WalletAgeFilter), then src/polymarket_scanner/scanner.py implementing continuous poll loop—track last_trade_id, extract unique wallets from trades batch, fetch detailed activity for each, apply filter chain, check deduplication, publish to stream, update state, and implement exponential backoff (5s → 5min with jitter) on API errors
+
+Create daemon orchestration with concurrent scanners in src/polymarket_scanner/daemon.py using asyncio.gather() to run multiple scanner instances in parallel, implement graceful shutdown on SIGTERM/SIGINT with cleanup, add structured logging (JSON format with log levels), and create src/polymarket_scanner/main.py CLI entry point accepting --config path and --log-level arguments
+
+This plan provides a complete, production-ready architecture for monitoring Polymarket's trade firehose with flexible filtering and reliable message delivery.
